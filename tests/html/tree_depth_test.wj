@@ -29,6 +29,23 @@ fn spine_depth(r: parse::ParseResult, start: NodeId) -> int {
     depth
 }
 
+// All text of the tree in document order, by an explicit pre-order worklist (children pushed in reverse).
+fn tree_text(r: parse::ParseResult) -> string {
+    let mut nodes: Vec<NodeId> = [r.root]
+    let mut out = ""
+    while nodes.len() > 0 {
+        let n = nodes.pop().unwrap_or(NodeId::none())
+        if r.dom.kind(n) == TEXT_NODE { out = "${out}${r.dom.data(n)}" }
+        let kids = r.dom.children(n)
+        let mut i = kids.len()
+        while i > 0 {
+            i -= 1
+            nodes.push(kids[i])
+        }
+    }
+    out
+}
+
 // The deepest element anywhere in the tree, by an explicit worklist of (node, depth) pairs.
 fn max_element_depth(r: parse::ParseResult) -> int {
     let mut nodes: Vec<NodeId> = [r.root]
@@ -111,7 +128,7 @@ fn ten_thousand_deep_markup_parses_with_a_bounded_tree() {
 fn ten_thousand_deep_nested_tables_and_formatting_parse_without_overflow() {
     let n = 10000
     let r = parse::parse_document("${repeat("<table><td><b>", n / 10)}${repeat("<i>", n)}")
-    assert(max_element_depth(r) <= tree_insert::MAX_DEPTH + 2)
+    assert(max_element_depth(r) <= tree_insert::MAX_DEPTH)
 }
 
 @test
@@ -165,4 +182,27 @@ fn nested_templates_cannot_nest_past_the_cap() {
 fn a_deep_fragment_is_capped_too() {
     let r = parse::parse_fragment(repeat("<a><div>", 1500), "http://www.w3.org/1999/xhtml", "div")
     assert(max_element_depth(r) <= tree_insert::MAX_DEPTH - 1, "fragment depth ${max_element_depth(r)}")
+}
+
+// Content past the cap keeps document order: it is re-attached right after the element it came out of, not at the
+// end of the capped ancestor and not in reverse.
+@test
+fn sibling_blocks_past_the_cap_keep_document_order() {
+    let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - 2)}<p><b>A</b><i>B</i></p><p><b>C</b><i>D</i></p>")
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    assert_eq(tree_text(r), "ABCD")
+}
+
+@test
+fn text_after_the_closed_ancestor_follows_the_moved_block() {
+    let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - 2)}<p>A</p></div>Z")
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    assert_eq(tree_text(r), "AZ")
+}
+
+@test
+fn mixed_moved_blocks_and_following_content_keep_document_order() {
+    let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - 2)}<p><b>A</b><i>B</i></p><p><b>C</b><i>D</i></p></div>E<p>F</p></div>G")
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    assert_eq(tree_text(r), "ABCDEFG")
 }
