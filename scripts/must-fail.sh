@@ -118,11 +118,13 @@ run_mutant src/html/tree_insert.wj "loc = InsertLocation { parent: tb.dom.parent
 run_mutant src/html/tree_insert.wj "if tb.template_count == 0 { -1 } else { last_key_index(tb, \"template\") }" "last_key_index(tb, \"template\")" foster-template-scan-always tests/html/tree_robust_test.wj
 run_mutant src/html/tree_insert.wj "if tb.foster && is_table_part_key(tb.key_of(target)) {" "if false && is_table_part_key(tb.key_of(target)) {" foster-parenting-disabled tests/html/tree_foster_test.wj
 run_mutant src/html/tree_depth.wj "d == MAX_DEPTH - 1 { anchor = n }" "d == MAX_DEPTH { anchor = n }" depth-pass-anchor-off-by-one tests/html/tree_depth_test.wj
-run_mutant src/html/tree_depth.wj "if cd > MAX_DEPTH {" "if cd > MAX_DEPTH + 1 {" depth-pass-cap-off-by-one tests/html/tree_depth_test.wj
+run_mutant src/html/tree_depth.wj "d + 1 > MAX_DEPTH {" "d + 1 > MAX_DEPTH + 1 {" depth-pass-cap-off-by-one tests/html/tree_depth_test.wj
 run_mutant src/html/tree_depth.wj "if contents.is_some() {
             nodes.push(contents)" "if false {
             nodes.push(contents)" depth-pass-skips-template-contents tests/html/tree_depth_test.wj
 run_mutant src/html/parse.wj "    tree_depth::enforce(tb.dom, tb.doc)" "" depth-pass-removed tests/html/tree_depth_test.wj
+run_mutant src/html/tree_depth.wj "before: before }, n)" "before: NodeId::none() }, n)" depth-pass-loses-document-order tests/html/tree_depth_test.wj
+run_mutant src/html/tree_depth.wj "moves.push(i >= moves_from)" "moves.push(false)" depth-pass-tail-text-left-behind tests/html/tree_depth_test.wj
 run_mutant src/html/tree_depth.wj "if dom.is_html_element(anchor, \"template\") { dom.template_contents(anchor) } else { anchor }" "anchor" depth-pass-template-anchor tests/html/tree_depth_test.wj
 run_mutant src/html/tree_quirks.wj 'p.starts_with("-//w3c//dtd xhtml 1.0 frameset//") || p.starts_with("-//w3c//dtd xhtml 1.0 transitional//")' 'p.starts_with("-//w3c//dtd xhtml 1.0 frameset//")' quirks-xhtml-transitional tests/html/tree_quirks_test.wj
 run_mutant src/html/tree_quirks.wj 'p == "-//w3o//dtd w3 html strict 3.0//en//" || ' '' quirks-exact-public-id tests/html/tree_quirks_test.wj

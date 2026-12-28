@@ -206,3 +206,25 @@ fn mixed_moved_blocks_and_following_content_keep_document_order() {
     assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
     assert_eq(tree_text(r), "ABCDEFG")
 }
+
+// Text that follows a moved element inside an element at the cap moves with it, so the tail keeps document order.
+@test
+fn text_after_a_moved_element_inside_the_capped_element_keeps_order() {
+    let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - 2)}<p>A</p>Z")
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    assert_eq(tree_text(r), "AZ")
+}
+
+@test
+fn text_after_a_nested_moved_element_keeps_order() {
+    let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - 2)}<p><b>A</b>x</p>")
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    assert_eq(tree_text(r), "Ax")
+}
+
+@test
+fn text_after_nested_moved_elements_at_every_level_keeps_order() {
+    let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - 2)}<p><b><i>A</i>B</b>C</p>D")
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    assert_eq(tree_text(r), "ABCD")
+}
