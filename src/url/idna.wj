@@ -129,6 +129,14 @@ pub fn domain_to_ascii(domain: Vec<int>) -> Result<string, string> {
     for c in domain {
         map_cp(c, mapped)
     }
+    // An all-ASCII domain takes the fast path: its "xn--" labels are kept as written, without the Punycode and
+    // mapped-form checks that only a domain with non-ASCII input needs (WPT toascii.json "Invalid Punycode").
+    if is_ascii_label(domain) {
+        if mapped.len() == 0 {
+            return Err("idna: empty domain")
+        }
+        return Ok(from_cps(mapped))
+    }
     let mut labels: Vec<Vec<int>> = []
     let mut cur: Vec<int> = []
     for c in mapped {

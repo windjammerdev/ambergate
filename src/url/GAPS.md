@@ -10,7 +10,7 @@ mathematical-alphanumerics fold, and Punycode round trips. Not yet implemented:
 - CheckBidi and CheckJoiners label checks.
 - Edge cases of `xn--` labels that WPT toascii.json expects to pass or fail by table lookup.
 
-WPT toascii.json: 56 of 87 pass; every miss falls in the categories above. urltestdata.json
+WPT toascii.json: 61 of 87 pass; every miss falls in the categories above. urltestdata.json
 (987/987) and setters_tests.json (284/284) are fully green.
 
 URLSearchParams `sort` compares UTF-16 code units. The record API has no `searchParams` link back
