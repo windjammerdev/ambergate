@@ -44,7 +44,7 @@ extractor is wrong the page scores low and stays in the corpus as a known gap.
 
 Known gaps shown by the seed corpus at the time it was added:
 
-- `15-escapes`: the extractor escapes more than CommonMark requires (`a\_b\_c`, `\#` mid-line, `\]`), by design a conservative style, so it scores 0.733 against the minimal convention.
+- `15-escapes`: the extractor escapes more than CommonMark requires (`a\_b\_c`, `\*` between spaces, `\]`), by design a conservative style, so it scores 0.733 against the minimal convention.
 - `12-hidden`: an element hidden only by an inline `style="display:none"` is still extracted (no CSS until M1).
 - `24-form-and-button`: a label, an input and a button in one form run together (`EmailSend`) instead of separate blocks.
 - `06-lists`: an empty comment (`<!-- -->`) separates two adjacent lists; it should not appear in the output.
