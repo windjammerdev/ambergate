@@ -6,7 +6,7 @@ version = "0.1.0"
 edition = "2025"
 
 [capabilities]
-process = ["git"]
+process = ["git", "wj"]
 fs.read = true
 fs.write = true
-env.read = ["AMBERGATE_DENYLIST", "AMBERGATE_FORK_PR"]
+env.read = ["AMBERGATE_DENYLIST", "AMBERGATE_FORK_PR", "AMBERGATE_WJ"]

@@ -25,4 +25,4 @@ change.
 | `src/agent/` | DevTools Protocol and WebDriver BiDi, semantic snapshots, session record and replay, session grants | planned | `tests/agent/` |
 | `src/shell/` | front ends for people: the command line (`cli.wj`, `extract_cmd.wj` for `ambergate extract`, `layout_cmd.wj` for `ambergate layout`, `render_cmd.wj` for `ambergate render --display-list <file> --out <file.png>`, `file_fetcher.wj` for the `file:` adapter), a windowed browser later | in place (CLI) | `tests/shell/` |
 | `src/conformance/` | shared conformance-data resolver: a suite's directory at the pin in tools/fetch-conformance.sh, or an error naming the fetch command | in place | `tests/conformance/` |
-| `tools/` | repository tools, a project of their own: the spelling gate, the private-names gate, the conformance fetcher | in place | self-tests in CI |
+| `tools/` | repository tools, a project of their own: the spelling gate, the private-names gate, the conformance fetcher, the Markdown extraction scorer (`tools/md_score.wj`, corpus in `tests/extract/corpus`) | in place | self-tests in CI |
