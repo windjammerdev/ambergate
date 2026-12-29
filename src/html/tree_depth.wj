@@ -1,0 +1,78 @@
+// The nesting depth guarantee (browsers cap the parser's DOM depth at 512 so that recursive consumers of the tree stay
+// bounded; the HTML standard sets no limit). Elements are attached in several places: insertion at the current node,
+// the adoption agency's reparenting, template contents. This pass is the only place the cap is applied: it makes the
+// guarantee hold for the finished tree whatever path built it. Depth counts
+// elements from the Document down, html being 1, and a template element and its contents count as one level. An
+// element that would sit deeper is moved, with its subtree, to be a child of the element at depth MAX_DEPTH - 1 above it (that element's
+// template contents when it is a template), and the pass repeats for what it moved. Document order is kept: the walk
+// is a pre-order, and each moved node is inserted just before what followed the depth-MAX_DEPTH ancestor it came from,
+// so moved nodes land right after that ancestor, in the order they appear in the document. When an element at the cap
+// has a child to move, that child and every later sibling (text included) move, so the whole tail keeps its order.
+// Iterative and linear.
+use crate::dom::document::Document
+use crate::dom::html_ops
+use crate::dom::node::*
+use crate::html::tree_insert::MAX_DEPTH
+
+// Where children of `anchor` go: a template element's contents, otherwise the element itself.
+fn attach_parent(dom: Document, anchor: NodeId) -> NodeId {
+    if dom.is_html_element(anchor, "template") { dom.template_contents(anchor) } else { anchor }
+}
+
+pub fn enforce(dom: Document, doc: NodeId) {
+    // Parallel worklist stacks. `depths` is the depth the node has (or, for a node still to be moved, would have);
+    // `moves` says the node is to be moved; `anchors` the depth MAX_DEPTH - 1 element above it; `befores` the node
+    // that followed the depth-MAX_DEPTH ancestor (the insertion point for everything moved out of that ancestor's
+    // subtree), or none for the end.
+    let mut nodes: Vec<NodeId> = [doc]
+    let mut depths: Vec<int> = [0]
+    let mut moves: Vec<bool> = [false]
+    let mut anchors: Vec<NodeId> = [NodeId::none()]
+    let mut befores: Vec<NodeId> = [NodeId::none()]
+    while nodes.len() > 0 {
+        let n = nodes.pop().unwrap_or(NodeId::none())
+        let mut d = depths.pop().unwrap_or(0)
+        let moving = moves.pop().unwrap_or(false)
+        let mut anchor = anchors.pop().unwrap_or(NodeId::none())
+        let before = befores.pop().unwrap_or(NodeId::none())
+        if moving {
+            html_ops::insert_at(dom, InsertLocation { parent: attach_parent(dom, anchor), before: before }, n)
+            d = MAX_DEPTH
+        }
+        if dom.is_element(n) && d == MAX_DEPTH - 1 { anchor = n }
+        // Children are pushed in reverse so that they pop in document order. A template's contents come first.
+        // Once a child of an element at the cap has to move, every later sibling moves too, text included, so the
+        // moved tail keeps its order.
+        let kids = dom.children(n)
+        let mut i = kids.len()
+        let mut moves_from = kids.len()
+        let mut j = 0
+        while j < kids.len() {
+            if dom.is_element(kids[j]) && d + 1 > MAX_DEPTH { moves_from = j; break }
+            j += 1
+        }
+        while i > 0 {
+            i -= 1
+            let c = kids[i]
+            let mut cd = d
+            let mut cb = before
+            if dom.is_element(c) {
+                cd = d + 1
+                if cd == MAX_DEPTH { cb = dom.next_sibling(c) }
+            }
+            nodes.push(c)
+            depths.push(cd)
+            moves.push(i >= moves_from)
+            anchors.push(anchor)
+            befores.push(cb)
+        }
+        let contents = dom.template_contents(n)
+        if contents.is_some() {
+            nodes.push(contents)
+            depths.push(d)
+            moves.push(false)
+            anchors.push(anchor)
+            befores.push(before)
+        }
+    }
+}

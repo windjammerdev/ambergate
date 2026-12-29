@@ -10,6 +10,14 @@ use crate::html::tree_stack
 use crate::html::tree_state::*
 use crate::html::tree_token::TbToken
 
+// The deepest element nesting the tree builder produces, counting html as depth 1. This is the browser convention
+// (the HTML standard sets no limit, and engines cap the parser's DOM depth at 512 so that recursive consumers of the
+// tree stay bounded). Past the cap an element is still created, pushed on the stack of open elements and balanced by
+// its end tag, but it is attached to the deepest allowed ancestor. `tree_depth::enforce` does this once, when the parse
+// ends, for every way a node can get attached (insertion at the current node, the adoption agency's reparenting,
+// template contents), so the bound has one owner instead of one check per attach site.
+pub const MAX_DEPTH: int = 512
+
 fn is_table_part_key(k: string) -> bool {
     k == "table" || k == "tbody" || k == "tfoot" || k == "thead" || k == "tr"
 }

@@ -1,0 +1,230 @@
+// Nesting depth cap: elements never nest deeper than tree_insert::MAX_DEPTH in the tree, however deep the markup and
+// however the tree builder attached them (insertion at the current node, the adoption agency's reparenting, template
+// contents), and a very deep document parses without recursion. A template element and its contents count as one
+// level. The checks walk the tree iteratively.
+use crate::dom::node::*
+use crate::html::parse
+use crate::html::tree_insert
+
+fn repeat(s: string, n: int) -> string {
+    let mut parts: Vec<string> = []
+    let mut i = 0
+    while i < n {
+        parts.push(s)
+        i += 1
+    }
+    parts.join("")
+}
+
+// Number of nodes on the chain of last children from `start`: the document's depth along that spine.
+fn spine_depth(r: parse::ParseResult, start: NodeId) -> int {
+    let mut depth = 0
+    let mut cur = start
+    loop {
+        let kids = r.dom.children(cur)
+        if kids.len() == 0 { break }
+        cur = kids[kids.len() - 1]
+        depth += 1
+    }
+    depth
+}
+
+// All text of the tree in document order, by an explicit pre-order worklist (children pushed in reverse).
+fn tree_text(r: parse::ParseResult) -> string {
+    let mut nodes: Vec<NodeId> = [r.root]
+    let mut out = ""
+    while nodes.len() > 0 {
+        let n = nodes.pop().unwrap_or(NodeId::none())
+        if r.dom.kind(n) == TEXT_NODE { out = "${out}${r.dom.data(n)}" }
+        let kids = r.dom.children(n)
+        let mut i = kids.len()
+        while i > 0 {
+            i -= 1
+            nodes.push(kids[i])
+        }
+    }
+    out
+}
+
+// The deepest element anywhere in the tree, by an explicit worklist of (node, depth) pairs.
+fn max_element_depth(r: parse::ParseResult) -> int {
+    let mut nodes: Vec<NodeId> = [r.root]
+    let mut depths: Vec<int> = [0]
+    let mut best = 0
+    while nodes.len() > 0 {
+        let n = nodes.pop().unwrap_or(NodeId::none())
+        let d = depths.pop().unwrap_or(0)
+        if d > best && r.dom.kind(n) == ELEMENT_NODE { best = d }
+        let contents = r.dom.template_contents(n)
+        if contents.is_some() {
+            nodes.push(contents)
+            depths.push(d)
+        }
+        for c in r.dom.children(n) {
+            nodes.push(c)
+            depths.push(if r.dom.kind(c) == ELEMENT_NODE { d + 1 } else { d })
+        }
+    }
+    best
+}
+
+// How many elements named `local` are in the tree (template contents included).
+fn count_elements(r: parse::ParseResult, local: string) -> int {
+    let mut nodes: Vec<NodeId> = [r.root]
+    let mut count = 0
+    while nodes.len() > 0 {
+        let n = nodes.pop().unwrap_or(NodeId::none())
+        if r.dom.is_html_element(n, local) { count += 1 }
+        let contents = r.dom.template_contents(n)
+        if contents.is_some() { nodes.push(contents) }
+        for c in r.dom.children(n) { nodes.push(c) }
+    }
+    count
+}
+
+// Whether any template element has a child of its own: the parser must put everything in the contents fragment.
+fn template_has_direct_child(r: parse::ParseResult) -> bool {
+    let mut nodes: Vec<NodeId> = [r.root]
+    while nodes.len() > 0 {
+        let n = nodes.pop().unwrap_or(NodeId::none())
+        if r.dom.is_html_element(n, "template") && r.dom.children(n).len() > 0 { return true }
+        let contents = r.dom.template_contents(n)
+        if contents.is_some() { nodes.push(contents) }
+        for c in r.dom.children(n) { nodes.push(c) }
+    }
+    false
+}
+
+@test
+fn a_document_at_the_cap_is_not_changed() {
+    // html and body take two levels, so 510 divs reach depth 512 exactly: each nests inside the previous one.
+    let r = parse::parse_document(repeat("<div>", tree_insert::MAX_DEPTH - 2))
+    assert_eq(spine_depth(r, r.root), tree_insert::MAX_DEPTH)
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+}
+
+@test
+fn one_element_past_the_cap_is_attached_to_the_deepest_allowed_ancestor() {
+    let r = parse::parse_document(repeat("<div>", tree_insert::MAX_DEPTH - 1))
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    assert_eq(spine_depth(r, r.root), tree_insert::MAX_DEPTH)
+}
+
+@test
+fn ten_thousand_deep_markup_parses_with_a_bounded_tree() {
+    let n = 10000
+    let r = parse::parse_document("${repeat("<div>", n)}x${repeat("</div>", n)}y")
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    // Every end tag balanced its start tag, so the trailing text lands in the body, after the first div.
+    let html = r.dom.children(r.root)[0]
+    let body = r.dom.children(html)[r.dom.children(html).len() - 1]
+    let last = r.dom.children(body)[r.dom.children(body).len() - 1]
+    assert_eq(r.dom.data(last), "y")
+    assert(r.scan_steps < 8 * n, "scan steps ${r.scan_steps}")
+    assert(r.tokens >= 2 * n)
+}
+
+@test
+fn ten_thousand_deep_nested_tables_and_formatting_parse_without_overflow() {
+    let n = 10000
+    let r = parse::parse_document("${repeat("<table><td><b>", n / 10)}${repeat("<i>", n)}")
+    assert(max_element_depth(r) <= tree_insert::MAX_DEPTH)
+}
+
+@test
+fn a_template_at_the_cap_keeps_its_children_in_its_contents() {
+    // html, body and 508 divs put the template at depth 511; the div inside it is at 512, so its span is past the cap.
+    let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - 4)}<template><div><span>x</span></div></template>")
+    assert(!template_has_direct_child(r), "a template element has children of its own")
+    assert(max_element_depth(r) <= tree_insert::MAX_DEPTH)
+    assert_eq(count_elements(r, "span"), 1)
+    assert_eq(count_elements(r, "div"), tree_insert::MAX_DEPTH - 3)
+}
+
+@test
+fn a_template_just_below_the_cap_keeps_its_children_in_its_contents() {
+    for k in [6, 5, 3, 2] {
+        let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - k)}<template><div><span>x</span></div></template>")
+        assert(!template_has_direct_child(r), "template at ${k}: children of its own")
+        assert(max_element_depth(r) <= tree_insert::MAX_DEPTH)
+        assert_eq(count_elements(r, "span"), 1)
+    }
+}
+
+@test
+fn the_adoption_agency_cannot_nest_past_the_cap() {
+    let n = 3000
+    let a = parse::parse_document(repeat("<a><div>", n))
+    assert(max_element_depth(a) <= tree_insert::MAX_DEPTH, "a/div depth ${max_element_depth(a)}")
+    assert_eq(count_elements(a, "div"), n)
+    let nobr = parse::parse_document(repeat("<nobr><div>", n))
+    assert(max_element_depth(nobr) <= tree_insert::MAX_DEPTH, "nobr/div depth ${max_element_depth(nobr)}")
+    assert_eq(count_elements(nobr, "div"), n)
+}
+
+@test
+fn adoption_agency_end_tags_past_the_cap_stay_within_the_cap() {
+    let r = parse::parse_document("${repeat("<div>", 600)}${repeat("<b><div>x</b>", 200)}")
+    assert(max_element_depth(r) <= tree_insert::MAX_DEPTH, "depth ${max_element_depth(r)}")
+    assert_eq(count_elements(r, "div"), 800)
+}
+
+@test
+fn nested_templates_cannot_nest_past_the_cap() {
+    let n = 2000
+    let r = parse::parse_document(repeat("<template>", n))
+    assert(max_element_depth(r) <= tree_insert::MAX_DEPTH, "template depth ${max_element_depth(r)}")
+    assert(!template_has_direct_child(r), "a template element has children of its own")
+    assert_eq(count_elements(r, "template"), n)
+}
+
+@test
+fn a_deep_fragment_is_capped_too() {
+    let r = parse::parse_fragment(repeat("<a><div>", 1500), "http://www.w3.org/1999/xhtml", "div")
+    assert(max_element_depth(r) <= tree_insert::MAX_DEPTH - 1, "fragment depth ${max_element_depth(r)}")
+}
+
+// Content past the cap keeps document order: it is re-attached right after the element it came out of, not at the
+// end of the capped ancestor and not in reverse.
+@test
+fn sibling_blocks_past_the_cap_keep_document_order() {
+    let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - 2)}<p><b>A</b><i>B</i></p><p><b>C</b><i>D</i></p>")
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    assert_eq(tree_text(r), "ABCD")
+}
+
+@test
+fn text_after_the_closed_ancestor_follows_the_moved_block() {
+    let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - 2)}<p>A</p></div>Z")
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    assert_eq(tree_text(r), "AZ")
+}
+
+@test
+fn mixed_moved_blocks_and_following_content_keep_document_order() {
+    let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - 2)}<p><b>A</b><i>B</i></p><p><b>C</b><i>D</i></p></div>E<p>F</p></div>G")
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    assert_eq(tree_text(r), "ABCDEFG")
+}
+
+// Text that follows a moved element inside an element at the cap moves with it, so the tail keeps document order.
+@test
+fn text_after_a_moved_element_inside_the_capped_element_keeps_order() {
+    let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - 2)}<p>A</p>Z")
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    assert_eq(tree_text(r), "AZ")
+}
+
+@test
+fn text_after_a_nested_moved_element_keeps_order() {
+    let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - 2)}<p><b>A</b>x</p>")
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    assert_eq(tree_text(r), "Ax")
+}
+
+@test
+fn text_after_nested_moved_elements_at_every_level_keeps_order() {
+    let r = parse::parse_document("${repeat("<div>", tree_insert::MAX_DEPTH - 2)}<p><b><i>A</i>B</b>C</p>D")
+    assert_eq(max_element_depth(r), tree_insert::MAX_DEPTH)
+    assert_eq(tree_text(r), "ABCD")
+}
