@@ -9,4 +9,4 @@ edition = "2025"
 process = ["git", "wj"]
 fs.read = true
 fs.write = true
-env.read = ["AMBERGATE_DENYLIST", "AMBERGATE_FORK_PR", "AMBERGATE_WJ"]
+env.read = ["AMBERGATE_DENYLIST", "AMBERGATE_FORK_PR"]

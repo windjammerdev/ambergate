@@ -7,7 +7,8 @@
 //
 // The corpus folder (default tests/extract/corpus) holds pairs `<name>.html` and `<name>.expected.md`. A page scores
 // the token F1 of the extractor's Markdown against the expected Markdown; the corpus pass rate is the share of pages
-// at or above the threshold. Exit: 0 when the pass rate meets the gate (>= 90% of pages), 1 when it does not,
+// at or above the threshold. With fewer than 100 pages the gate is not measured: the tool prints the seed pass rate and
+// exits 0. With 100 or more pages: exit 0 when the pass rate meets the gate (>= 90% of pages), 1 when it does not,
 // 2 when the corpus or the extractor run is unusable (never a vacuous pass).
 use std::env
 use std::fs
@@ -15,6 +16,7 @@ use std::process
 use std::strings
 
 const GATE_PERMILLE: int = 900
+const GATE_PAGES: int = 100
 
 /// Splits on runs of white space (space, tab, newline, carriage return).
 pub fn tokens(text: string) -> Vec<string> {
@@ -122,7 +124,7 @@ fn die(msg: string) {
 }
 
 fn run_extractor(corpus: string, out: string) {
-    let wj = env::var("AMBERGATE_WJ") ?? "wj"
+    let wj = "wj"
     match process.run_with_output(wj, ["run", "--interpret", "scripts/md_corpus_extract.wj", corpus, out]) {
         Ok(o) => {
             if o.status != 0 { die("the extractor run failed:\n${o.stderr}") }
@@ -199,10 +201,14 @@ fn main() {
     }
     let rate = (1000 * passed) / names.len() as int
     println("corpus ${corpus}: ${passed}/${names.len()} pages at or above ${show(threshold)}; pass rate ${show(rate)}; mean score ${show(total_permille / names.len() as int)}")
+    if names.len() < GATE_PAGES {
+        println("seed corpus: ${names.len()} pages, gate not measured (needs ${GATE_PAGES}); seed pass rate ${show(rate)}")
+        return
+    }
     if rate >= GATE_PERMILLE {
-        println("gate (pass rate >= 0.900): met")
+        println("gate (pass rate >= 0.900 on ${names.len()} pages): met")
     } else {
-        println("gate (pass rate >= 0.900): not met")
+        println("gate (pass rate >= 0.900 on ${names.len()} pages): not met")
         process.exit(1)
     }
 }

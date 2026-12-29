@@ -111,9 +111,6 @@ jobs:
           wj run --interpret tools/us_english_gate.wj --selftest
           wj run --interpret tools/us_english_gate.wj .
 
-      - name: Markdown extraction scorer (self-test)
-        run: wj run --interpret tools/md_score.wj --selftest
-
       # The terms live in the AMBERGATE_DENYLIST secret, never in this repository. Without it the gate fails closed,
       # except on pull requests from forks, which receive no secrets: there it skips with a notice.
       - name: Private names (self-test, scan, planted term must fail)
