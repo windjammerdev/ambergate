@@ -42,6 +42,22 @@ fn test_domain_to_ascii() {
     assert_eq(domain_to_ascii_str("日本語.jp") ?? "FAIL", "xn--wgv71a119e.jp")
     assert_eq(domain_to_ascii_str("ＥＸＡＭＰＬＥ。ＣＯＭ") ?? "FAIL", "example.com")
     assert_eq(domain_to_ascii_str("xn--mnchen-3ya.de") ?? "FAIL", "xn--mnchen-3ya.de")
-    assert_eq(domain_to_ascii_str("xn--a") ?? "FAIL", "FAIL")
+    assert_eq(domain_to_ascii_str("") ?? "FAIL", "FAIL")
+}
+
+@test
+fn test_all_ascii_domain_keeps_xn_labels() {
+    // WPT toascii.json: an all-ASCII domain skips the Punycode checks, so invalid "xn--" labels are kept as written.
+    assert_eq(domain_to_ascii_str("xn--a") ?? "FAIL", "xn--a")
+    assert_eq(domain_to_ascii_str("xn--a.xn--zca") ?? "FAIL", "xn--a.xn--zca")
+    assert_eq(domain_to_ascii_str("xn--ls8h=") ?? "FAIL", "xn--ls8h=")
+    assert_eq(domain_to_ascii_str("xn--zn7c.com") ?? "FAIL", "xn--zn7c.com")
+    assert_eq(domain_to_ascii_str("XN--A") ?? "FAIL", "xn--a")
+}
+
+@test
+fn test_non_ascii_domain_still_checks_xn_labels() {
+    assert_eq(domain_to_ascii_str("xn--a.ß") ?? "FAIL", "FAIL")
+    assert_eq(domain_to_ascii_str("xn--tešla") ?? "FAIL", "FAIL")
     assert_eq(domain_to_ascii_str("") ?? "FAIL", "FAIL")
 }

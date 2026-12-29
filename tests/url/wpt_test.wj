@@ -4,9 +4,12 @@
 // The data is a gitignored cache: run tools/fetch-conformance.sh first.
 use crate::url::conformance::urltestdata_report
 use crate::url::conformance::setters_report
+use crate::url::conformance::toascii_report
 
 const URLTESTDATA_TOTAL: int = 987
 const SETTERS_TOTAL: int = 284
+const TOASCII_TOTAL: int = 87
+const TOASCII_PASSING: int = 61
 
 @test
 fn test_wpt_urltestdata() {
@@ -25,6 +28,19 @@ fn test_wpt_setters() {
         Ok(r) => {
             assert_eq(r.total, SETTERS_TOTAL)
             assert(r.passed == SETTERS_TOTAL, "setters ${r.passed}/${r.total}; first failure: ${r.failures[0]}")
+        },
+        Err(e) => assert(false, "cannot run WPT (run tools/fetch-conformance.sh): ${e}"),
+    }
+}
+
+// toascii.json is ratcheted at its exact passing count: the misses are the UTS #46 table gaps listed in
+// src/url/GAPS.md. Raise TOASCII_PASSING only when a fix lands; never lower it.
+@test
+fn test_wpt_toascii() {
+    match toascii_report() {
+        Ok(r) => {
+            assert_eq(r.total, TOASCII_TOTAL)
+            assert(r.passed == TOASCII_PASSING, "toascii ${r.passed}/${r.total}, want ${TOASCII_PASSING}")
         },
         Err(e) => assert(false, "cannot run WPT (run tools/fetch-conformance.sh): ${e}"),
     }
