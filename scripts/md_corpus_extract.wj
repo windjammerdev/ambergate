@@ -1,0 +1,37 @@
+// Runs the Markdown extractor over every `<name>.html` in a corpus folder and writes `<name>.md` into an output
+// folder, in one interpreter run (the interpreter's start-up costs most of a minute, so a page per run would not do).
+// Every page is extracted with the fixed base URL https://corpus.example/ so relative links come out the same everywhere.
+//   wj run --interpret scripts/md_corpus_extract.wj <corpus-dir> <out-dir>
+// tools/md_score.wj calls this and scores the output; read tools/md_score/README.md.
+use std::env
+use std::fs
+use crate::html::parse::parse_document
+use crate::extract::markdown
+
+fn main() {
+    let mut pos: Vec<string> = []
+    let mut first = true
+    for a in env::args() {
+        if first { first = false } else { pos.push(a) }
+    }
+    if pos.len() != 2 {
+        eprintln("usage: md_corpus_extract.wj <corpus-dir> <out-dir>")
+        return
+    }
+    let names = match fs::read_dir(pos[0]) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln("md_corpus_extract: cannot list ${pos[0]}: ${e}")
+            return
+        },
+    }
+    let _ = fs::create_dir_all(pos[1])
+    for entry in names {
+        if !entry.name.ends_with(".html") { continue }
+        let stem = entry.name[0..entry.name.len() - 5].to_string()
+        let source = fs::read_to_string("${pos[0]}/${entry.name}") ?? ""
+        let parsed = parse_document(source)
+        let md = markdown::render(parsed.dom, parsed.root, "https://corpus.example/")
+        let _ = fs::write("${pos[1]}/${stem}.md", md)
+    }
+}

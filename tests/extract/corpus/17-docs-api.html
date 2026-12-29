@@ -1,0 +1,9 @@
+<h1>Parser API</h1>
+<p>The parser turns bytes into a tree.</p>
+<h2>parse_document</h2>
+<p><code>parse_document(source)</code> returns the <a href="/dom">DOM</a> and its root.</p>
+<pre><code>let parsed = parse_document("&lt;p&gt;hi&lt;/p&gt;")
+let root = parsed.root
+</code></pre>
+<h3>Errors</h3>
+<p>The parser never fails. It reports <em>parse errors</em> and goes on.</p>

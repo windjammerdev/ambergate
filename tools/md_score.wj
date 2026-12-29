@@ -1,0 +1,214 @@
+// Markdown extraction scorer: measures the M0 gate "Markdown extraction matches a reference rendering on >= 90% of a
+// 100-page corpus" (see ROADMAP.md). Metric and corpus layout: tools/md_score/README.md.
+//
+//   wj run --interpret tools/md_score.wj [corpus-dir] [--threshold 0.90] [--out dir]   extract every page, then score
+//   wj run --interpret tools/md_score.wj [corpus-dir] --actual dir [--threshold 0.90]  score extractor output already in dir
+//   wj run --interpret tools/md_score.wj --selftest
+//
+// The corpus folder (default tests/extract/corpus) holds pairs `<name>.html` and `<name>.expected.md`. A page scores
+// the token F1 of the extractor's Markdown against the expected Markdown; the corpus pass rate is the share of pages
+// at or above the threshold. With fewer than 100 pages the gate is not measured: the tool prints the seed pass rate and
+// exits 0. With 100 or more pages: exit 0 when the pass rate meets the gate (>= 90% of pages), 1 when it does not,
+// 2 when the corpus or the extractor run is unusable (never a vacuous pass).
+use std::env
+use std::fs
+use std::process
+use std::strings
+
+const GATE_PERMILLE: int = 900
+const GATE_PAGES: int = 100
+
+/// Splits on runs of white space (space, tab, newline, carriage return).
+pub fn tokens(text: string) -> Vec<string> {
+    let mut out: Vec<string> = []
+    let mut cur = ""
+    for ch in text.chars() {
+        let c = ch.to_string()
+        if c == " " || c == "\t" || c == "\n" || c == "\r" {
+            if cur != "" {
+                out.push(cur)
+                cur = ""
+            }
+        } else {
+            cur = cur + c
+        }
+    }
+    if cur != "" { out.push(cur) }
+    out
+}
+
+/// Token F1 in thousandths: 2 * overlap / (|actual| + |expected|), where overlap counts each distinct token the
+/// fewer times it occurs in the two texts. Two empty texts match (1000); one empty text against a non-empty one is 0.
+pub fn score_permille(actual: string, expected: string) -> int {
+    let a = tokens(actual)
+    let e = tokens(expected)
+    if a.len() == 0 && e.len() == 0 { return 1000 }
+    if a.len() == 0 || e.len() == 0 { return 0 }
+    let mut counts: HashMap<string, int> = HashMap::new()
+    for t in e {
+        let n = counts.get(t) ?? 0
+        counts.insert(t, n + 1)
+    }
+    let mut overlap = 0
+    for t in a {
+        let n = counts.get(t) ?? 0
+        if n > 0 {
+            overlap = overlap + 1
+            counts.insert(t, n - 1)
+        }
+    }
+    (2000 * overlap) / (a.len() as int + e.len() as int)
+}
+
+/// 0.873 for 873.
+pub fn show(permille: int) -> string {
+    let frac = permille % 1000
+    let pad = if frac < 10 { "00" } else if frac < 100 { "0" } else { "" }
+    "${permille / 1000}.${pad}${frac}"
+}
+
+/// "0.90" or "0.9" or "1" to thousandths.
+pub fn parse_threshold(s: string) -> int {
+    let parts = strings.split(s, ".")
+    let whole = parts[0].parse::<int>() ?? 0
+    if parts.len() < 2 { return whole * 1000 }
+    let mut f = parts[1]
+    while f.len() < 3 { f = f + "0" }
+    whole * 1000 + (f[0..3].to_string().parse::<int>() ?? 0)
+}
+
+fn selftest() -> bool {
+    let mut ok = true
+    let same = "# Title\n\nSome *text* here.\n"
+    if score_permille(same, same) != 1000 {
+        println("selftest FAIL: identical text must score 1.000")
+        ok = false
+    }
+    if score_permille("", same) != 0 || score_permille(same, "") != 0 {
+        println("selftest FAIL: empty against non-empty must score 0")
+        ok = false
+    }
+    if score_permille("", "  \n") != 1000 {
+        println("selftest FAIL: empty against empty must match")
+        ok = false
+    }
+    // actual a b c d (4), expected a b c e f (5): overlap 3, F1 = 6 / 9 = 0.666
+    if score_permille("a b c d", "a b c e f") != 666 {
+        println("selftest FAIL: partial pair gave ${score_permille("a b c d", "a b c e f")}, want 666")
+        ok = false
+    }
+    // repeated tokens count once per occurrence: a a a against a a: overlap 2, F1 = 4 / 5 = 0.800
+    if score_permille("a a a", "a a") != 800 {
+        println("selftest FAIL: repeated tokens")
+        ok = false
+    }
+    // white space layout does not matter, token order does not either
+    if score_permille("x\n\n  y\tz", "z y x") != 1000 {
+        println("selftest FAIL: layout and order are ignored")
+        ok = false
+    }
+    if show(1000) != "1.000" || show(666) != "0.666" || show(5) != "0.005" {
+        println("selftest FAIL: show")
+        ok = false
+    }
+    if parse_threshold("0.90") != 900 || parse_threshold("0.9") != 900 || parse_threshold("1") != 1000 {
+        println("selftest FAIL: parse_threshold")
+        ok = false
+    }
+    ok
+}
+
+fn die(msg: string) {
+    println("md_score: ${msg}")
+    process.exit(2)
+}
+
+fn run_extractor(corpus: string, out: string) {
+    let wj = "wj"
+    match process.run_with_output(wj, ["run", "--interpret", "scripts/md_corpus_extract.wj", corpus, out]) {
+        Ok(o) => {
+            if o.status != 0 { die("the extractor run failed:\n${o.stderr}") }
+        },
+        Err(e) => die("cannot run ${wj}: ${e}"),
+    }
+}
+
+fn main() {
+    let args = env::args()
+    if args.len() >= 2 && args[args.len() - 1] == "--selftest" {
+        if selftest() {
+            println("md_score selftest: identical 1.000, empty 0.000, partial pair 0.666")
+            return
+        }
+        println("md_score selftest: FAILED")
+        process.exit(1)
+    }
+    let mut corpus = "tests/extract/corpus"
+    let mut out = "target/md-corpus-actual"
+    let mut have_actual = false
+    let mut threshold = 900
+    let mut i = 1
+    while i < args.len() {
+        let a = args[i]
+        if a == "--threshold" && i + 1 < args.len() {
+            threshold = parse_threshold(args[i + 1])
+            i = i + 2
+        } else if (a == "--out" || a == "--actual") && i + 1 < args.len() {
+            out = args[i + 1]
+            if a == "--actual" { have_actual = true }
+            i = i + 2
+        } else {
+            corpus = a
+            i = i + 1
+        }
+    }
+    let entries = match fs::read_dir(corpus) {
+        Ok(v) => v,
+        Err(e) => {
+            die("cannot list ${corpus}: ${e}")
+            return
+        },
+    }
+    let mut names: Vec<string> = []
+    for entry in entries {
+        if entry.name.ends_with(".html") { names.push(entry.name[0..entry.name.len() - 5].to_string()) }
+    }
+    names.sort()
+    if names.len() == 0 { die("no .html pages in ${corpus}") }
+    if !have_actual { run_extractor(corpus, out) }
+    let mut passed = 0
+    let mut total_permille = 0
+    for n in names {
+        let expected = match fs::read_to_string("${corpus}/${n}.expected.md") {
+            Ok(t) => t,
+            Err(_) => {
+                die("${n}: no ${n}.expected.md")
+                return
+            },
+        }
+        let actual = match fs::read_to_string("${out}/${n}.md") {
+            Ok(t) => t,
+            Err(_) => {
+                die("${n}: the extractor produced no ${n}.md in ${out}")
+                return
+            },
+        }
+        let s = score_permille(actual, expected)
+        total_permille = total_permille + s
+        let verdict = if s >= threshold { "pass" } else { "FAIL" }
+        if s >= threshold { passed = passed + 1 }
+        println("${show(s)} ${verdict} ${n}")
+    }
+    let rate = (1000 * passed) / names.len() as int
+    println("corpus ${corpus}: ${passed}/${names.len()} pages at or above ${show(threshold)}; pass rate ${show(rate)}; mean score ${show(total_permille / names.len() as int)}")
+    if names.len() < GATE_PAGES {
+        println("seed corpus: ${names.len()} pages, gate not measured (needs ${GATE_PAGES}); seed pass rate ${show(rate)}")
+        return
+    }
+    if rate >= GATE_PERMILLE {
+        println("gate (pass rate >= 0.900 on ${names.len()} pages): met")
+    } else {
+        println("gate (pass rate >= 0.900 on ${names.len()} pages): not met")
+        process.exit(1)
+    }
+}
